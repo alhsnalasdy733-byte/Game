@@ -1,0 +1,1000 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <link rel="stylesheet" href="style.css">
+  <title>Wall Files</title>
+
+  <!-- Import map for esm.sh modules -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://esm.sh/three@0.160.0",
+      "nipplejs": "https://esm.sh/nipplejs@0.9.0"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <!-- Persistent UI overlays (touch friendly) -->
+  <div id="ui">
+    <div id="userBadge" class="btn small hidden" title="Your profile"></div>
+    <!-- Chat button (appears below user badge) -->
+    <button id="chatBtn" class="btn small hidden" title="Send chat">Chat</button>
+
+    <!-- Own chat bubble shown above your head for a short time -->
+    <div id="myChatBubble" class="panel hidden" aria-live="polite" role="status">
+      <div id="myChatText"></div>
+    </div>
+    <label class="btn" id="uploadBtn" title="Upload files">
+      Upload
+      <input id="fileInput" type="file" multiple>
+    </label>
+
+    <button class="btn" id="togglePrivateVisible" title="Show/Hide private files">Show private</button>
+    <button class="btn" id="inviteBtn" title="Invite someone to this room">Invite</button>
+
+    <!-- Delete all uploads (visible only to room creator) -->
+    <button id="deleteAllBtn" class="btn small hidden" title="Delete all uploads">Delete All</button>
+
+    <!-- Invite modal with search and peer list (toggled by Invite button) -->
+    <div id="inviteModal" class="panel hidden" aria-live="polite" role="dialog" aria-label="Invite players">
+      <input id="inviteSearch" class="invite-search" placeholder="Search players..." />
+      <div id="inviteList" class="invite-list"></div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button id="inviteCopyLink" class="btn small">Copy Room Link</button>
+        <button id="inviteClose" class="btn small">Close</button>
+      </div>
+    </div>
+
+    <div id="peerPanel" class="panel hidden" aria-live="polite"></div>
+    <div id="selectedPanel" class="panel hidden">
+      <div id="selName" class="line"></div>
+      <div class="buttons">
+        <button id="downloadBtn" class="btn">Download</button>
+        <button id="privateBtn" class="btn">Make Private</button>
+        <button id="deleteBtn" class="btn destructive">Delete</button>
+      </div>
+      <button id="closeSel" class="btn small">Close</button>
+    </div>
+
+    <!-- tip for mobile joystick -->
+    <div id="nippleArea"></div>
+
+    <!-- NPC ask button (positioned over canvas when visible) -->
+    <button id="npcAsk" class="btn hidden" title="Ask NPC">Ask</button>
+    <!-- NPC reply bubble (appears to NPC's left) -->
+    <div id="npcReply" class="panel hidden">
+      <button id="npcHide" class="btn small" title="Hide reply">Hide</button>
+      <div id="npcReplyText"></div>
+    </div>
+
+    <!-- on-screen D-pad for touch movement -->
+    <div id="dpad" aria-hidden="false">
+      <button id="dpad-up" class="dpad-btn" title="Forward">↑</button>
+      <button id="dpad-left" class="dpad-btn" title="Left">←</button>
+      <button id="dpad-right" class="dpad-btn" title="Right">→</button>
+      <button id="dpad-down" class="dpad-btn" title="Back">↓</button>
+    </div>
+
+    <!-- WhatsApp-like chat toggle & panel -->
+    <button id="waToggle" class="btn small" title="Open chat">WA</button>
+    <div id="waPanel" class="panel hidden" aria-live="polite" role="dialog" aria-label="Messages">
+      <div class="wa-header">
+        <div class="wa-title">Chat</div>
+        <button id="waClose" class="btn small" title="Close chat">×</button>
+      </div>
+
+      <!-- Login section -->
+      <div id="waLoginSection">
+        <input id="waNumber" class="wa-input" placeholder="Your number" inputmode="numeric" />
+        <input id="waPassword" type="password" class="wa-input" placeholder="Password" />
+        <button id="waLoginBtn" class="btn small wa-full">Login</button>
+      </div>
+
+      <!-- Chat section (shown after login) -->
+      <div id="waChatSection" class="hidden">
+        <div class="wa-me-label">Logged in as <span id="waMeNumber"></span></div>
+        <div class="wa-row">
+          <input id="waToNumber" class="wa-input" placeholder="Send to number" inputmode="numeric" />
+        </div>
+        <div id="waMessages" class="wa-messages"></div>
+        <div class="wa-row">
+          <input id="waMessageInput" class="wa-input" placeholder="Type a message..." />
+          <button id="waSendBtn" class="btn small">Send</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
+:root{
+  --bg:#f6f6f5;
+  --panel:#ffffff;
+  --accent:#1f8feb;
+  --danger:#e04646;
+  --muted:#666;
+  --glass: rgba(255,255,255,0.85);
+}
+
+html,body{height:100%;margin:0;background:var(--bg);font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;}
+#c{width:100%;height:100%;display:block;touch-action:none}
+
+/* UI overlay */
+#ui{position:absolute;inset:0;pointer-events:none}
+
+/* user badge top-right */
+#userBadge{
+  position:absolute;
+  top:10px;
+  right:10px;
+  pointer-events:auto;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:8px 10px;
+  border-radius:12px;
+  background:var(--panel);
+  border:1px solid rgba(0,0,0,0.06);
+  box-shadow:0 4px 12px rgba(0,0,0,0.06);
+  z-index:50;
+  font-weight:700;
+  white-space:nowrap;
+}
+
+/* Chat button under the user badge */
+#chatBtn{
+  position:absolute;
+  top:56px;
+  right:10px;
+  pointer-events:auto;
+  z-index:50;
+}
+
+/* My chat bubble styling (appears above your head) */
+#myChatBubble{
+  position:absolute;
+  pointer-events:auto;
+  z-index:48;
+  max-width:240px;
+  transform: translate(-50%,-100%);
+  background: var(--panel);
+  padding:8px 10px;
+  border-radius:8px;
+  border:1px solid rgba(0,0,0,0.06);
+  box-shadow:0 6px 18px rgba(0,0,0,0.08);
+}
+
+/* text inside my bubble */
+#myChatText{
+  white-space:normal;
+  word-break:break-word;
+  font-size:14px;
+  color:#111;
+}
+
+/* ensure hidden class still works */
+.hidden{display:none}
+#userBadge .ub-avatar{
+  width:32px;
+  height:32px;
+  border-radius:50%;
+  background-size:cover;
+  background-position:center;
+  flex:0 0 32px;
+  box-shadow:0 1px 3px rgba(0,0,0,0.06);
+}
+#userBadge .ub-name{font-size:13px;color:#111}
+.btn{pointer-events:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--panel);border-radius:10px;padding:10px 12px;margin:8px;border:1px solid rgba(0,0,0,0.06);box-shadow:0 2px 6px rgba(0,0,0,0.06);font-weight:600;color:#222}
+.btn.small{padding:6px 8px;font-size:13px;border-radius:8px}
+.btn.destructive{background:#fff;color:var(--danger);border-color:rgba(224,70,70,0.12)}
+label.btn{cursor:pointer;position:absolute;left:10px;top:10px}
+#togglePrivateVisible{position:absolute;left:10px;top:64px}
+#inviteBtn{position:absolute;left:10px;top:118px}
+/* Delete-all button centered at top (above wall) */
+#deleteAllBtn{
+  position:absolute;
+  top:10px;
+  left:50%;
+  transform:translateX(-50%);
+  pointer-events:auto;
+  z-index:51;
+}
+#peerPanel{position:absolute;left:10px;top:170px;width:200px;max-height:220px;overflow:auto;padding:8px;background:var(--glass);backdrop-filter:blur(6px);border-radius:10px;border:1px solid rgba(0,0,0,0.06);pointer-events:auto;box-shadow:0 6px 18px rgba(0,0,0,0.06);font-size:13px}
+.peerItem{display:flex;align-items:center;gap:8px;padding:6px;border-radius:8px;background:rgba(255,255,255,0.6);margin-bottom:6px}
+.peerAvatar{width:28px;height:28px;border-radius:50%;background-size:cover;background-position:center}
+.peerName{font-weight:600;color:#111}
+#fileInput{display:none}
+
+/* Invite modal styling */
+#inviteModal{
+  position:absolute;
+  left:10px;
+  top:118px; /* placed near invite button */
+  width:260px;
+  max-height:320px;
+  overflow:auto;
+  padding:10px;
+  background:var(--glass);
+  backdrop-filter:blur(6px);
+  border-radius:10px;
+  border:1px solid rgba(0,0,0,0.06);
+  pointer-events:auto;
+  box-shadow:0 10px 30px rgba(0,0,0,0.08);
+  z-index:40;
+}
+.invite-search{
+  width:100%;
+  padding:8px 10px;
+  border-radius:8px;
+  border:1px solid rgba(0,0,0,0.06);
+  margin-bottom:8px;
+  font-size:14px;
+}
+.invite-list{display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto}
+.invite-item{display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,0.7);cursor:pointer;border:1px solid rgba(0,0,0,0.04)}
+.invite-item:hover{background:rgba(255,255,255,0.9)}
+.invite-item .name{font-weight:700}
+.invite-item .sub{font-size:12px;color:var(--muted)}
+
+/* selection panel (bottom area) */
+#selectedPanel{position:absolute;right:10px;bottom:12px;width:220px;background:var(--glass);backdrop-filter:blur(6px);border-radius:12px;padding:10px;box-shadow:0 6px 18px rgba(0,0,0,0.08);pointer-events:auto}
+.hidden{display:none}
+.line{font-size:14px;color:#111;padding:6px 0;max-height:38px;overflow:hidden}
+.buttons{display:flex;gap:6px;margin-top:8px}
+
+/* nipple area bottom-left */
+#nippleArea{position:absolute;left:10px;bottom:10px;width:120px;height:120px;pointer-events:auto}
+
+/* NPC ask button positioned above head and reply bubble styling */
+#npcAsk{
+  position:absolute;
+  pointer-events:auto;
+  /* center horizontally and place above the reference point (use -100% on Y to sit above) */
+  transform: translate(-50%,-100%);
+  /* ensure it appears above canvas elements */
+  z-index: 30;
+  white-space: nowrap;
+}
+#npcReply{
+  position:absolute;
+  pointer-events:auto;
+  z-index: 29;
+  max-width: 220px;
+  transform: translate(-100%,-50%); /* place to NPC's left, vertically centered on the reference */
+  background: var(--panel);
+  padding: 8px 10px 10px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(0,0,0,0.06);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+  /* allow interactions so the hide button can be pressed */
+}
+
+/* small hide button positioned at the top-right of the reply bubble */
+#npcReply #npcHide{
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+/* text container inside bubble (keeps spacing below hide button) */
+#npcReply #npcReplyText{
+  margin-top: 24px;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* on-screen dpad (bottom-left) */
+#dpad{position:absolute;left:12px;bottom:12px;width:140px;height:140px;pointer-events:auto;display:grid;grid-template-areas:"up up up" "left . right" "down down down";grid-template-columns:1fr 0.6fr 1fr;grid-template-rows:1fr 0.6fr 1fr;gap:8px}
+.dpad-btn{background:var(--panel);border:1px solid rgba(0,0,0,0.06);border-radius:12px;padding:10px;font-weight:700;box-shadow:0 4px 10px rgba(0,0,0,0.06);touch-action:none;user-select:none}
+#dpad-up{grid-area:up}
+#dpad-left{grid-area:left}
+#dpad-right{grid-area:right}
+#dpad-down{grid-area:down}
+
+/* WhatsApp-like panel */
+#waToggle{
+  position:absolute;
+  bottom:12px;
+  right:12px;
+  pointer-events:auto;
+  z-index:60;
+}
+#waPanel{
+  position:absolute;
+  bottom:60px;
+  right:10px;
+  width:280px;
+  max-height:70vh;
+  display:flex;
+  flex-direction:column;
+  padding:8px;
+  background:var(--glass);
+  backdrop-filter:blur(6px);
+  border-radius:12px;
+  border:1px solid rgba(0,0,0,0.08);
+  box-shadow:0 10px 28px rgba(0,0,0,0.16);
+  pointer-events:auto;
+  z-index:59;
+}
+#waPanel.hidden{
+  display:none;
+}
+.wa-header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:6px;
+}
+.wa-title{
+  font-weight:700;
+  font-size:14px;
+}
+.wa-input{
+  width:100%;
+  padding:8px 10px;
+  margin:4px 0;
+  border-radius:8px;
+  border:1px solid rgba(0,0,0,0.08);
+  font-size:13px;
+  box-sizing:border-box;
+}
+.wa-full{
+  width:100%;
+  margin-top:6px;
+}
+.wa-me-label{
+  font-size:12px;
+  color:var(--muted);
+  margin-bottom:4px;
+}
+.wa-row{
+  display:flex;
+  gap:6px;
+  align-items:center;
+  margin-top:4px;
+}
+.wa-messages{
+  flex:1;
+  min-height:80px;
+  max-height:220px;
+  margin:6px 0;
+  padding:6px;
+  border-radius:8px;
+  background:rgba(255,255,255,0.7);
+  overflow-y:auto;
+  font-size:13px;
+}
+.wa-msg{
+  margin-bottom:4px;
+  padding:4px 6px;
+  border-radius:6px;
+  max-width:100%;
+  word-wrap:break-word;
+}
+.wa-msg.incoming{
+  background:#e7f3ff;
+  align-self:flex-start;
+}
+.wa-msg.outgoing{
+  background:#d9fdd3;
+  align-self:flex-end;
+  text-align:right;
+}
+.wa-messages{display:flex;flex-direction:column}
+
+/* hide dpad on large screens (desktop uses keyboard) */
+@media (min-width:850px){
+  #dpad{display:none}
+  #nippleArea{display:none}
+}
+
+/* small indicators on wall for upload button effect */
+canvas::-webkit-scrollbar{display:none}
+@media (min-width:850px){
+  #nippleArea{display:none}
+}
+import * as THREE from "three";
+import nipplejs from "nipplejs";
+
+// Websim multiplayer socket is available as global WebsimSocket
+let room = null;
+
+// Map of other clients' visual markers in the scene
+const peerMarkers = {}; // keyed by clientId
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xadd8e6); // light blue background
+
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 100);
+camera.position.set(0, 1.6, 4);
+
+const clock = new THREE.Clock();
+
+// Simple lighting
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8888aa, 0.9);
+scene.add(hemi);
+const dir = new THREE.DirectionalLight(0xffffff, 0.6);
+dir.position.set(5, 10, 7);
+scene.add(dir);
+
+ // Floor (dark green ground)
+ const floor = new THREE.Mesh(
+   new THREE.PlaneGeometry(20, 20),
+   new THREE.MeshStandardMaterial({ color: 0x0b6623, roughness: 1 })
+ );
+ floor.rotation.x = -Math.PI/2;
+ floor.position.y = 0;
+ scene.add(floor);
+
+// Wall (the main interactive surface)
+const wallWidth = 6, wallHeight = 3;
+const wallMat = new THREE.MeshStandardMaterial({color:0xeeeeee});
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(wallWidth, wallHeight), wallMat);
+wall.position.set(0, wallHeight/2 + 0.1, -2);
+scene.add(wall);
+
+// Helper grid on wall
+const grid = new THREE.GridHelper(6, 6, 0xcccccc, 0xeeeeee);
+grid.rotation.x = Math.PI/2;
+grid.position.copy(wall.position);
+grid.position.z -= 0.01;
+scene.add(grid);
+
+ // File panels stored as objects with mesh and metadata
+ // We'll keep a local files array derived from room.roomState.files (object) or localStorage fallback
+ const files = [];
+ const panelGroup = new THREE.Group();
+ panelGroup.position.copy(wall.position);
+ scene.add(panelGroup);
+
+ // --- NPC: simple character in corner ---
+ const npc = new THREE.Group();
+ // body
+ const npcBody = new THREE.Mesh(new THREE.BoxGeometry(0.4,0.8,0.3), new THREE.MeshStandardMaterial({color:0x556b2f}));
+ npcBody.position.y = 0.4;
+ npc.add(npcBody);
+ // head
+ const npcHead = new THREE.Mesh(new THREE.BoxGeometry(0.35,0.35,0.35), new THREE.MeshStandardMaterial({color:0xffe0bd}));
+ npcHead.position.y = 0.95;
+ npc.add(npcHead);
+ npc.position.set(wall.position.x - wallWidth/2 + 0.5, 0, wall.position.z + 0.4);
+ npc.rotation.y = Math.PI * 0.15;
+ scene.add(npc);
+
+// small floating ask indicator above head will be DOM-managed
+const npcState = { replyText: '', showingAsk: false };
+
+// Raycaster for interactions
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+
+// Manage resizing
+function resize(){
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas);
+resize();
+
+// Simple clamped pointer-lock free-look + WASD movement (touch joystick for mobile)
+let yaw = 0, pitch = 0;
+const clampPitch = (v) => Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, v));
+let move = {x:0,z:0};
+const speed = 2.5;
+
+// Simple gravity / vertical physics (player can't fly)
+const playerHeight = 1.6; // eye height above ground
+let velY = 0; // vertical velocity
+const GRAVITY = -9.8; // m/s^2
+const GROUND_Y = 0; // floor surface y
+
+let prevTouch = null;
+
+// Mouse look
+let isPointerDown = false;
+canvas.addEventListener('pointerdown', e=>{
+  isPointerDown = true;
+  canvas.setPointerCapture(e.pointerId);
+  prevTouch = {x:e.clientX, y:e.clientY};
+});
+canvas.addEventListener('pointerup', e=>{
+  isPointerDown = false;
+  prevTouch = null;
+});
+canvas.addEventListener('pointermove', e=>{
+  if(!isPointerDown) return;
+  const dx = (e.clientX - prevTouch.x) / window.innerWidth;
+  const dy = (e.clientY - prevTouch.y) / window.innerHeight;
+  yaw -= dx * Math.PI;
+  pitch -= dy * Math.PI;
+  pitch = clampPitch(pitch);
+  prevTouch = {x:e.clientX, y:e.clientY};
+});
+
+// Keyboard controls (WASD)
+const keys = {};
+window.addEventListener('keydown', e=>{
+  keys[e.key.toLowerCase()] = true;
+});
+window.addEventListener('keyup', e=>{
+  const k = e.key.toLowerCase();
+  keys[k] = false;
+  if(!keys['w'] && !keys['a'] && !keys['s'] && !keys['d']){
+    move.x = 0;
+    move.z = 0;
+  }
+});
+
+// On-screen D-pad (touch) bindings to emulate WASD keys
+const dpadBindings = [
+  {id: 'dpad-up', key: 'w'},
+  {id: 'dpad-down', key: 's'},
+  {id: 'dpad-left', key: 'a'},
+  {id: 'dpad-right', key: 'd'}
+];
+
+for(const b of dpadBindings){
+  const el = document.getElementById(b.id);
+  if(!el) continue;
+  el.addEventListener('pointerdown', (ev)=>{
+    ev.preventDefault();
+    keys[b.key] = true;
+  });
+  el.addEventListener('pointerup', (ev)=>{
+    ev.preventDefault();
+    keys[b.key] = false;
+    if(!keys['w'] && !keys['a'] && !keys['s'] && !keys['d']){
+      move.x = 0; move.z = 0;
+    }
+  });
+  el.addEventListener('pointerleave', (ev)=>{ keys[b.key] = false; });
+  el.addEventListener('pointercancel', (ev)=>{ keys[b.key] = false; if(!keys['w'] && !keys['a'] && !keys['s'] && !keys['d']) { move.x=0; move.z=0; } });
+  el.addEventListener('touchstart', (ev)=>{ ev.preventDefault(); keys[b.key] = true; }, {passive:false});
+  el.addEventListener('touchend', (ev)=>{ ev.preventDefault(); keys[b.key] = false; if(!keys['w'] && !keys['a'] && !keys['s'] && !keys['d']) { move.x=0; move.z=0; } });
+  el.addEventListener('touchcancel', (ev)=>{ ev.preventDefault(); keys[b.key] = false; if(!keys['w'] && !keys['a'] && !keys['s'] && !keys['d']) { move.x=0; move.z=0; } }, {passive:false});
+}
+
+// Mobile joystick via nipple.js
+const nippleArea = document.getElementById('nippleArea');
+const joystick = nipplejs.create({zone: nippleArea, size: 110, color:'#1f8feb', restOpacity:0.6});
+joystick.on('move', (evt, data)=>{
+  if(!data) return;
+  const force = data.force || 0;
+  const angle = data.angle ? (data.angle.radian) : 0;
+  move.x = Math.cos(angle) * force;
+  move.z = Math.sin(angle) * force;
+});
+joystick.on('end', ()=>{ move.x = 0; move.z = 0; });
+
+// Place panels on wall in a grid layout function
+function placePanels(){
+  panelGroup.clear();
+  const cols = 3;
+  const gapX = wallWidth / cols;
+  const rows = Math.ceil(files.length / cols);
+  const gapY = wallHeight / Math.max(rows,1);
+  let i = 0;
+  for(const f of files){
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const px = -wallWidth/2 + gapX*(col + 0.5);
+    const py = wallHeight/2 - gapY*(row + 0.5);
+
+    // create/update mesh for file
+    let mesh = f.mesh;
+    if(!mesh){
+      const geom = new THREE.PlaneGeometry(gapX*0.85, gapY*0.75);
+      const tex = new THREE.CanvasTexture(makeLabelCanvas(f));
+      tex.minFilter = THREE.LinearFilter;
+      const mat = new THREE.MeshBasicMaterial({map:tex});
+      mesh = new THREE.Mesh(geom, mat);
+      mesh.userData.fileId = f.id;
+      f.mesh = mesh;
+    } else {
+      const tex = f.mesh.material.map;
+      tex.image = makeLabelCanvas(f);
+      tex.needsUpdate = true;
+    }
+
+    mesh.position.set(px, py, 0.01);
+    panelGroup.add(mesh);
+    i++;
+  }
+}
+
+// Make a canvas label to render filename and private overlay
+function makeLabelCanvas(file){
+  const w = 512, h = 256;
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.canvas.width = w;
+  ctx.canvas.height = h;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0,0,w,h);
+  ctx.strokeStyle = '#e6e6e6';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(0,0,w,w*0.5);
+  ctx.fillStyle = '#f0f6fb';
+  ctx.fillRect(12,12,88,88);
+  ctx.fillStyle = '#222';
+  ctx.font = '28px sans-serif';
+  ctx.textBaseline = 'top';
+  let name = file.private && !appState.showPrivate ? 'Private file' : file.name;
+  if(name.length > 28) name = name.slice(0,25) + '...';
+  ctx.fillText(name, 110, 20);
+  ctx.fillStyle = '#666';
+  ctx.font = '20px sans-serif';
+  ctx.fillText(file.sizeText, 110, 56);
+  if(file.private){
+    ctx.fillStyle = '#e04646';
+    ctx.fillRect(w-120, 16, 104, 34);
+    ctx.fillStyle = '#fff';
+    ctx.font = '18px sans-serif';
+    ctx.fillText('Private', w-102, 22);
+  }
+  return ctx.canvas;
+}
+
+// Simple id generator (persisted offset)
+let _idCounter = Number(localStorage.getItem('file_id_counter') || 1);
+function nextId(){ const v = _idCounter++; localStorage.setItem('file_id_counter', String(_idCounter)); return v; }
+
+// Build a file object from an uploaded File with an already available URL
+function makeFileObjectFromMeta(meta){
+  // meta expected: { id, name, url, sizeText, private }
+  return { id: meta.id, name: meta.name, url: meta.url, sizeText: meta.sizeText, private: !!meta.private, mesh: null };
+}
+
+ // UI bindings
+ const fileInput = document.getElementById('fileInput');
+ const togglePrivateVisibleBtn = document.getElementById('togglePrivateVisible');
+ const inviteBtn = document.getElementById('inviteBtn');
+ const peerPanel = document.getElementById('peerPanel');
+ const selectedPanel = document.getElementById('selectedPanel');
+ const selName = document.getElementById('selName');
+ const downloadBtn = document.getElementById('downloadBtn');
+ const privateBtn = document.getElementById('privateBtn');
+ const deleteBtn = document.getElementById('deleteBtn');
+ const closeSel = document.getElementById('closeSel');
+
+  // NPC UI elements
+ const npcAskBtn = document.getElementById('npcAsk');
+ const npcReplyDiv = document.getElementById('npcReply');
+ const npcHideBtn = document.getElementById('npcHide');
+ const npcReplyTextDiv = document.getElementById('npcReplyText');
+
+ // Chat UI elements (own)
+ const chatBtn = document.getElementById('chatBtn');
+ const myChatBubble = document.getElementById('myChatBubble');
+ const myChatText = document.getElementById('myChatText');
+
+ // WhatsApp-like panel elements
+ const waToggleBtn = document.getElementById('waToggle');
+ const waPanel = document.getElementById('waPanel');
+ const waCloseBtn = document.getElementById('waClose');
+ const waLoginSection = document.getElementById('waLoginSection');
+ const waChatSection = document.getElementById('waChatSection');
+ const waNumberInput = document.getElementById('waNumber');
+ const waPasswordInput = document.getElementById('waPassword');
+ const waLoginBtn = document.getElementById('waLoginBtn');
+ const waMeNumberSpan = document.getElementById('waMeNumber');
+ const waToNumberInput = document.getElementById('waToNumber');
+ const waMessages = document.getElementById('waMessages');
+ const waMessageInput = document.getElementById('waMessageInput');
+ const waSendBtn = document.getElementById('waSendBtn');
+
+ let waLoggedIn = false;
+ let waNumber = '';
+
+ function toggleWaPanel(show){
+   if(!waPanel) return;
+   const shouldShow = (typeof show === 'boolean') ? show : waPanel.classList.contains('hidden');
+   if(shouldShow){
+     waPanel.classList.remove('hidden');
+   } else {
+     waPanel.classList.add('hidden');
+   }
+ }
+
+ function appendWaMessage({ from, to, text, incoming }){
+   if(!waMessages) return;
+   const div = document.createElement('div');
+   div.className = 'wa-msg ' + (incoming ? 'incoming' : 'outgoing');
+   if(incoming){
+     div.textContent = `${from || 'Unknown'}: ${text || ''}`;
+   } else {
+     div.textContent = `To ${to || ''}: ${text || ''}`;
+   }
+   waMessages.appendChild(div);
+   waMessages.scrollTop = waMessages.scrollHeight;
+ }
+
+ // basic UI wiring for WA-like panel
+ if(waToggleBtn){
+   waToggleBtn.addEventListener('click', (e)=>{
+     e.stopPropagation();
+     if(!waPanel) return;
+     const isHidden = waPanel.classList.contains('hidden');
+     // if hidden -> open, if visible -> close
+     toggleWaPanel(isHidden);
+   });
+ }
+ if(waCloseBtn){
+   waCloseBtn.addEventListener('click', (e)=>{
+     e.stopPropagation();
+     toggleWaPanel(false);
+   });
+ }
+
+ if(waLoginBtn){
+   waLoginBtn.addEventListener('click', ()=>{
+     const num = (waNumberInput?.value || '').trim();
+     const pw = waPasswordInput?.value || '';
+     if(!num || !pw){
+       alert('Enter a number and password to login.');
+       return;
+     }
+     waLoggedIn = true;
+     waNumber = num;
+     if(waMeNumberSpan) waMeNumberSpan.textContent = waNumber;
+     if(waLoginSection) waLoginSection.classList.add('hidden');
+     if(waChatSection) waChatSection.classList.remove('hidden');
+     try{
+       localStorage.setItem('wa_number', waNumber);
+     }catch(e){}
+     // broadcast our number via presence if room is ready
+     try{
+       if(room){
+         room.updatePresence({ whatsappNumber: waNumber });
+       }
+     }catch(e){}
+   });
+ }
+
+ // allow enter to submit login on password field
+ if(waPasswordInput){
+   waPasswordInput.addEventListener('keydown', (e)=>{
+     if(e.key === 'Enter'){
+       e.preventDefault();
+       waLoginBtn?.click();
+     }
+   });
+ }
+
+ if(waSendBtn){
+   waSendBtn.addEventListener('click', ()=>{
+     if(!waLoggedIn){
+       alert('Login first with your number.');
+       return;
+     }
+     const toNum = (waToNumberInput?.value || '').trim();
+     const text = (waMessageInput?.value || '').trim();
+     if(!toNum || !text) return;
+     appendWaMessage({ from: waNumber, to: toNum, text, incoming: false });
+     if(waMessageInput) waMessageInput.value = '';
+     // send via room events if available
+     try{
+       if(room){
+         room.send({
+           type: 'wa_msg',
+           echo: false,
+           toNumber: toNum,
+           fromNumber: waNumber,
+           text
+         });
+       }
+     }catch(e){}
+   });
+ }
+
+ // allow enter to send message
+ if(waMessageInput){
+   waMessageInput.addEventListener('keydown', (e)=>{
+     if(e.key === 'Enter'){
+       e.preventDefault();
+       waSendBtn?.click();
+     }
+   });
+ }
+
+ // preload saved number if present
+ try{
+   const savedNum = localStorage.getItem('wa_number');
+   if(savedNum && waNumberInput){
+     waNumberInput.value = savedNum;
+   }
+ }catch(e){}
+
+ // Timer handle for hiding own chat bubble
+ let myChatTimeout = null;
+
+ // show chat button when user badge is visible
+ (function bindChatBtnVisibility(){
+   const badge = document.getElementById('userBadge');
+   if(!chatBtn || !badge) return;
+   // reveal chat button if badge is shown
+   const obs = new MutationObserver(()=> {
+     if(badge.classList.contains('hidden')){
+       chatBtn.classList.add('hidden');
+     } else {
+       chatBtn.classList.remove('hidden');
+     }
+   });
+   obs.observe(badge, { attributes: true, attributeFilter: ['class'] });
+ })();
+
+ // Chat button click: prompt message, display above your head for 5s
+ if(chatBtn){
+   chatBtn.addEventListener('click', async (ev)=>{
+     ev.stopPropagation();
+     const msg = window.prompt('Send a chat message:');
+     if(!msg) return;
+     // set text and show bubble
+     myChatText.textContent = msg;
+     myChatBubble.classList.remove('hidden');
+     // reset timer
+     if(myChatTimeout) clearTimeout(myChatTimeout);
+     myChatTimeout = setTimeout(()=> {
+       myChatBubble.classList.add('hidden');
+       myChatText.textContent = '';
+       myChatTimeout = null;
+     }, 5000);
+   });
+ }
+
+ // Hide button: clear the reply and ensure UI hides immediately
+ if(npcHideBtn){
+   npcHideBtn.addEventListener('click', (ev)=>{
+     ev.stopPropagation();
+     npcState.replyText = '';
+     npcReplyDiv.classList.add('hidden');
+     npcReplyTextDiv.textContent = '';
+   });
+ }
+
+ let selectedFile = null;
+ const appState = { showPrivate: false };
+
+// --- Multiplayer / persistence logic ---
+
+// Convert room.roomState.files (object) to local files array and place panels
+function syncFromRoomState(rs){
+  files.length = 0;
+  if(!rs || !rs.files) return placePanels();
+  // rs.files is an object keyed by id
+  const keys = Object.keys(rs.files).sort((a,b)=>Number(a)-Number(b));
+  for(const k of keys){
+    const meta = rs.files[k];
+    if(!meta) continue;
+    files.push(makeFileObjectFromMeta(meta));
+  }
+  placePanels();
+}
+
+
+
+async function initRoom(){
+  try{
+    room = new WebsimSocket(); // global provided by environment
+    await room.initialize();
+
+    // populate top-right user badge with current user's name + avatar (if available)
+    (async function populateUserBadge(){
+      try{
+        const el = document.getElementById('userBadge');
+        if(!el) return;
+        // websim helper to get current user; fall back to room.peers if unavailable
+        let current = null;
+        if(window.websim && typeof window.websim.getCurrentUser === 'function'){
+          try{ current = await window.websim.getCurrentUser(); }catch(e){}
+        }
+        if(!current && room && room.clientId && room.peers && room.peers[room.clientId]){
+          current = room.peers[room.clientId];
+        }
+        if(!current) {
+          el.classList.add('hidden');
+          return;
+        }
+        el.classList.remove('hidden');
+        const avatarUrl = current.avatarUrl || (`https://images.websim.com/avatar/${(current.username||'')}`);
+        el.innerHTML = `<div class="ub-avatar" style="background-image:url(${avatarUrl})"></div><div class="ub-name">${current.username || 'You'}</div>`;
+        // clicking copies username to clipboard
+        el.addEventListener('click', async (ev)=>{
+          ev.stopPropagation();
+          try{
+            await navigator.clipboard.writeText(current.username || '');
+            el.style.opacity = '0.6';
+            setTimeout(()=> el.style.opacity = '1', 800);
+          }catch(e){
+            //
+          }
+        });
+      }catch(e){ /* ignore */ }
+    })();
+
+    // --- Presence: update our presence periodically and subscribe to peers ---
+    try{
+      // initial presence
+      room.updatePresence({
+        x: camera.position.x,
+        y: camera.position.y,
+        z: camera.position.z,
+        yaw,
+        pitch,
+      });
+
+      // subscribe to presence changes to render peer markers and update peer list UI
+      room.subscribePresence((presence) => {
+        // presence is an object keyed by clientId with each client's data
+        const peerIds = Object.keys(presence || {});
+        // Update 3D markers
+        for(const clientId of peerIds){
+          if(clientId === room.clientId) continue; // skip self
+          const p = presence[clientId];
+          const exists = peerMarkers[clientId];
+          if(p == null){
+            if(exists){
+              scene.remove(exists.group);
+              delete peerMarkers[clientId];
+            }
+            continue;
+          }
+          if(!exists){
+            const g = new THREE.Group();
+            const mat = new THREE.MeshStandardMaterial({ color: 0xffaa33 });
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.25,0.5,0.25), mat);
+            body.position.y = 0.25;
+            g.add(body);
+
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.18,0.18,0.18), new THREE.MeshStandardMaterial({ color: 0xffe0bd }));
+            head.position.y = 0.6;
+            g.add(head);
+
+            scene.add(g);
+            peerMarkers[clientId] = { group: g, last: {} };
+          }
+          const marker = peerMarkers[clientId];
+          if(typeof p.x === 'number' && typeof p.z === 'number'){
+            marker.group.position.set(p.x, 0, p.z);
+          }
+          if(typeof p.yaw === 'number') marker.group.rotation.y = p.yaw;
+        }
+
+        // remove any markers for clients no longer present
+        for(const id of Object.keys(peerMarkers)){
+          if(!presence[id]){
+            scene.remove(peerMarkers[id].group);
+            delete peerMarkers[id];
+          }
+        }
+
+        // Update peer list UI
+        try{
+          if(peerPanel){
+            const peersObj = room.peers || {};
+            let html = '';
+            const me = peersObj[room.clientId];
+            if(me){
+              html += `<div class="peerItem"><div class="peerAvatar" style="background-image:url(${me.avatarUrl || ''})"></div><div class="peerName">${me.username || 'You'}</div></div>`;
+            }
+            for(const pid of Object.keys(peersObj)){
+              if(pid === room.clientId) continue;
+              const pinfo = peersObj[pid];
+              html += `<div class="peerItem"
